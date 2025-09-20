@@ -18,7 +18,13 @@ except:
 GRID_SIZE = 20
 GRID_WIDTH = 20
 GRID_HEIGHT = 15
-GAME_SPEED = 0.1
+
+# Difficulty levels
+DIFFICULTY_LEVELS = {
+    '简单': 0.3,
+    '中等': 0.2,
+    '困难': 0.1
+}
 
 # Initialize session state
 if 'game_state' not in st.session_state:
@@ -39,6 +45,10 @@ if 'celebration_timer' not in st.session_state:
     st.session_state.celebration_timer = 0
 if 'leaderboard' not in st.session_state:
     st.session_state.leaderboard = []
+if 'difficulty' not in st.session_state:
+    st.session_state.difficulty = '中等'
+if 'game_speed' not in st.session_state:
+    st.session_state.game_speed = DIFFICULTY_LEVELS['中等']
 
 # Load leaderboard from file
 def load_leaderboard():
@@ -58,28 +68,35 @@ def save_leaderboard(leaderboard):
     except:
         pass
 
-# Background music function
-def play_background_music():
+# Sound functions
+def create_sound(frequency, duration, volume=0.3):
     try:
-        # Create a simple beep sound using pygame
         if not pygame.mixer.get_init():
             pygame.mixer.init(frequency=22050, size=-16, channels=2, buffer=512)
         
-        # Generate a simple background tone
         sample_rate = 22050
-        duration = 0.5
-        frequency = 440  # A4 note
-        
         frames = int(duration * sample_rate)
         arr = []
         for i in range(frames):
-            arr.append([int(4096 * 0.3 * (1 if (i // (sample_rate // frequency)) % 2 else -1))])
+            arr.append([int(4096 * volume * (1 if (i // (sample_rate // frequency)) % 2 else -1))])
         
         sound = pygame.sndarray.make_sound(pygame.array.array('h', arr))
-        sound.set_volume(0.1)
+        sound.set_volume(volume)
         return sound
     except:
         return None
+
+def play_background_music():
+    """Play background music"""
+    return create_sound(440, 0.5, 0.1)  # A4 note, soft volume
+
+def play_eat_sound():
+    """Play sound when eating food"""
+    return create_sound(880, 0.2, 0.5)  # A5 note, louder for eating
+
+def play_game_over_sound():
+    """Play sound when game over"""
+    return create_sound(220, 0.5, 0.4)  # A3 note, lower pitch
 
 # Game logic functions
 def move_snake():
@@ -103,6 +120,10 @@ def move_snake():
         st.session_state.score += 10
         st.session_state.celebration = True
         st.session_state.celebration_timer = 30  # Show for 30 frames
+        # Play eat sound
+        eat_sound = play_eat_sound()
+        if eat_sound:
+            eat_sound.play()
         # Generate new food
         while True:
             new_food = (random.randint(0, GRID_WIDTH-1), random.randint(0, GRID_HEIGHT-1))
@@ -122,6 +143,7 @@ def reset_game():
     st.session_state.game_over = False
     st.session_state.celebration = False
     st.session_state.celebration_timer = 0
+    st.session_state.game_speed = DIFFICULTY_LEVELS[st.session_state.difficulty]
 
 def add_to_leaderboard(score, player_name="Anonymous"):
     leaderboard = load_leaderboard()
@@ -197,15 +219,39 @@ st.markdown("""
 st.title("🐍 贪吃蛇游戏 Snake Game")
 
 # Background music
-if st.button("🎵 播放背景音乐"):
-    music = play_background_music()
-    if music:
-        music.play(-1)  # Loop indefinitely
+col1, col2 = st.columns(2)
+with col1:
+    if st.button("🎵 播放背景音乐"):
+        music = play_background_music()
+        if music:
+            music.play(-1)  # Loop indefinitely
+
+with col2:
+    if st.button("🔇 停止音乐"):
+        try:
+            pygame.mixer.stop()
+        except:
+            pass
 
 # Game state management
 if st.session_state.game_state == 'menu':
     st.markdown("### 欢迎来到贪吃蛇游戏！")
-    st.markdown("使用方向键控制蛇的移动，吃到红色食物可以得分！")
+    st.markdown("使用键盘方向键或WASD键控制蛇的移动，吃到红色食物可以得分！")
+    
+    # Difficulty selection
+    st.markdown("#### 🎯 选择难度")
+    difficulty = st.selectbox("难度等级:", list(DIFFICULTY_LEVELS.keys()), 
+                             index=list(DIFFICULTY_LEVELS.keys()).index(st.session_state.difficulty))
+    st.session_state.difficulty = difficulty
+    st.session_state.game_speed = DIFFICULTY_LEVELS[difficulty]
+    
+    # Show difficulty info
+    if difficulty == '简单':
+        st.info("🐌 简单模式：速度较慢，适合新手")
+    elif difficulty == '中等':
+        st.info("🚀 中等模式：标准速度，平衡体验")
+    else:
+        st.info("⚡ 困难模式：速度很快，挑战极限")
     
     col1, col2, col3 = st.columns(3)
     with col1:
@@ -228,10 +274,19 @@ elif st.session_state.game_state == 'help':
     st.markdown("### 游戏说明")
     st.markdown("""
     - 🎯 **目标**: 控制蛇吃食物，获得高分
-    - 🎮 **控制**: 使用方向键或WASD键控制蛇的移动
+    - 🎮 **控制**: 使用键盘方向键(↑↓←→)或WASD键控制蛇的移动
     - 🍎 **食物**: 红色圆点，每吃一个得10分
     - ⚠️ **注意**: 不要撞墙或撞到自己
     - 🏆 **排行榜**: 查看历史最高分
+    - 🎵 **音效**: 背景音乐和吃豆子音效
+    - 🎯 **难度**: 简单、中等、困难三个等级
+    """)
+    
+    st.markdown("### 控制说明")
+    st.markdown("""
+    - **方向键**: ↑(上) ↓(下) ←(左) →(右)
+    - **WASD键**: W(上) S(下) A(左) D(右)
+    - **空格键**: 暂停/继续游戏
     """)
     
     if st.button("🔙 返回主菜单"):
@@ -254,7 +309,30 @@ elif st.session_state.game_state == 'leaderboard':
 
 elif st.session_state.game_state == 'playing':
     # Game controls
-    col1, col2, col3, col4 = st.columns(4)
+    st.markdown("### 🎮 游戏控制")
+    st.markdown("**键盘控制**: 方向键(↑↓←→) 或 WASD键 | **空格键**: 暂停")
+    
+    # Keyboard controls using st.text_input for key detection
+    key_input = st.text_input("按键盘方向键或WASD键控制:", key="keyboard_input", placeholder="点击这里然后按键盘...")
+    
+    # Handle keyboard input
+    if key_input:
+        key = key_input.lower()
+        if key in ['w', 'up'] and st.session_state.direction != (0, 1):
+            st.session_state.direction = (0, -1)
+        elif key in ['s', 'down'] and st.session_state.direction != (0, -1):
+            st.session_state.direction = (0, 1)
+        elif key in ['a', 'left'] and st.session_state.direction != (1, 0):
+            st.session_state.direction = (-1, 0)
+        elif key in ['d', 'right'] and st.session_state.direction != (-1, 0):
+            st.session_state.direction = (1, 0)
+        elif key == ' ':
+            st.session_state.game_state = 'paused'
+            st.rerun()
+    
+    # Button controls as backup
+    st.markdown("**或使用按钮控制:**")
+    col1, col2, col3, col4, col5 = st.columns(5)
     
     with col1:
         if st.button("⬆️", key="up"):
@@ -267,17 +345,26 @@ elif st.session_state.game_state == 'playing':
                 st.session_state.direction = (-1, 0)
     
     with col3:
+        if st.button("⏸️", key="pause"):
+            st.session_state.game_state = 'paused'
+            st.rerun()
+    
+    with col4:
         if st.button("➡️", key="right"):
             if st.session_state.direction != (-1, 0):
                 st.session_state.direction = (1, 0)
     
-    with col4:
+    with col5:
         if st.button("⬇️", key="down"):
             if st.session_state.direction != (0, -1):
                 st.session_state.direction = (0, 1)
     
-    # Score display
-    st.markdown(f'<div class="score-display">得分: {st.session_state.score}</div>', unsafe_allow_html=True)
+    # Score and difficulty display
+    col1, col2 = st.columns(2)
+    with col1:
+        st.markdown(f'<div class="score-display">得分: {st.session_state.score}</div>', unsafe_allow_html=True)
+    with col2:
+        st.markdown(f'<div class="score-display">难度: {st.session_state.difficulty}</div>', unsafe_allow_html=True)
     
     # Celebration message
     if st.session_state.celebration and st.session_state.celebration_timer > 0:
@@ -305,19 +392,19 @@ elif st.session_state.game_state == 'playing':
         if not move_snake():
             st.session_state.game_over = True
             st.session_state.game_state = 'game_over'
+            # Play game over sound
+            game_over_sound = play_game_over_sound()
+            if game_over_sound:
+                game_over_sound.play()
             st.rerun()
         else:
-            time.sleep(GAME_SPEED)
+            time.sleep(st.session_state.game_speed)
             st.rerun()
-    
-    # Pause/Resume button
-    if st.button("⏸️ 暂停游戏"):
-        st.session_state.game_state = 'paused'
-        st.rerun()
 
 elif st.session_state.game_state == 'paused':
-    st.markdown("### 游戏暂停")
+    st.markdown("### ⏸️ 游戏暂停")
     st.markdown(f"当前得分: {st.session_state.score}")
+    st.markdown(f"当前难度: {st.session_state.difficulty}")
     
     col1, col2 = st.columns(2)
     with col1:
@@ -333,6 +420,7 @@ elif st.session_state.game_state == 'paused':
 elif st.session_state.game_state == 'game_over':
     st.markdown("### 💀 游戏结束")
     st.markdown(f"最终得分: {st.session_state.score}")
+    st.markdown(f"游戏难度: {st.session_state.difficulty}")
     
     # Add to leaderboard
     player_name = st.text_input("请输入您的姓名:", value="Anonymous")
